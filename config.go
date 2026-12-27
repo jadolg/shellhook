@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"os"
+
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
-	"os"
 )
 
 type script struct {
@@ -29,6 +31,8 @@ func (s script) isValid() bool {
 
 type configuration struct {
 	DefaultToken string        `yaml:"default_token"`
+	DefaultShell string        `yaml:"default_shell"`
+	DefaultUser  string        `yaml:"default_user"`
 	Scripts      []script      `yaml:"scripts"`
 	Environment  []environment `yaml:"environment"`
 }
@@ -45,10 +49,13 @@ func getConfig(configFile string) (configuration, error) {
 		return configuration{}, err
 	}
 
-	for _, s := range c.Scripts {
+	for i, s := range c.Scripts {
 		if !s.isValid() {
 			return configuration{}, fmt.Errorf("invalid script: %v", s)
 		}
+
+		c.Scripts[i].Shell = cmp.Or(s.Shell, c.DefaultShell)
+		c.Scripts[i].User = cmp.Or(s.User, c.DefaultUser)
 	}
 
 	return c, nil
