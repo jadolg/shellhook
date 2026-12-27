@@ -1,4 +1,6 @@
 default_token: KXjk9waX9fqRLQ4t8sQf5IK94e2u1CXr8X4MscDc # Token used for all scripts that don't specify one
+# default_shell: /bin/bash
+# default_user: deploy
 
 environment: # Global environment variables
   - key: TITLE
@@ -7,7 +9,7 @@ environment: # Global environment variables
 scripts:
   - id: 5e5adb92-0d04-11ee-97cf-4b6c30e50f6a # ID of the script (a UUID
     path: ./scripts/success.sh # Path to the script
-    user: akiel # If specified, the script is run using this user
+    user: akiel # Overrides default_user for this script
   - id: c7c664c0-0d0e-11ee-a3c9-17023c4d78f3
     path: ./scripts/failure.sh
     token: YT9U08gqQ8yxa0Sk3PnDk6jpWu31bCyqa5SRQVFV8 # If specified, this token is used for authorization instead of the default one
@@ -16,7 +18,7 @@ scripts:
     inline: |  # Use an inline script instead of a path to a script
       echo "Hello, world!"
   - id: 34ca006a-ece6-11ee-a395-17c174ecf4c7
-    shell: /bin/sh # This script will run using this speciffic shell (default: /bin/bash)
+    shell: /bin/sh # Overrides default_shell for this script
     inline: |
       echo "Hello, $TITLE $NAME!"
     environment: # Local environment variables
