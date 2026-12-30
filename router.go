@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -9,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
+	"strconv"
 	"sync"
 )
 
@@ -79,24 +82,57 @@ func getRemoteIP(r *http.Request) string {
 }
 
 func reportError(err error, w http.ResponseWriter) {
-	log.Error(err)
+	var detailed *detailedError
+	if errors.As(err, &detailed) {
+		log.WithFields(detailed.details).Error(err)
+	} else {
+		log.Error(err)
+	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 	errorsTotal.Inc()
 }
 
 func createTemporaryScriptFromInline(scriptToRun script) (string, error) {
 	tempScript, err := os.CreateTemp(os.TempDir(), "*-shellhook")
-
 	if err != nil {
 		return "", fmt.Errorf("error creating temporary script file %v for %s", err, scriptToRun.User)
 	}
 
-	_, err = tempScript.WriteString(scriptToRun.Inline)
-	if err != nil {
-		return "", fmt.Errorf("error writing temporary script file %v for %s", err, scriptToRun.User)
+	if err := writeTemporaryScript(tempScript, scriptToRun); err != nil {
+		tempScript.Close()
+		os.Remove(tempScript.Name())
+		return "", err
 	}
-
+	if err := tempScript.Close(); err != nil {
+		os.Remove(tempScript.Name())
+		return "", fmt.Errorf("error closing temporary script file %v for %s", err, scriptToRun.User)
+	}
 	return tempScript.Name(), nil
+}
+
+func writeTemporaryScript(tempScript *os.File, scriptToRun script) error {
+	if _, err := tempScript.WriteString(scriptToRun.Inline); err != nil {
+		return fmt.Errorf("error writing temporary script file %v for %s", err, scriptToRun.User)
+	}
+	if scriptToRun.User == "" {
+		return nil
+	}
+	if err := chownToUser(tempScript, scriptToRun.User); err != nil {
+		return fmt.Errorf("error changing owner of temporary script file %v for %s", err, scriptToRun.User)
+	}
+	return nil
+}
+
+func chownToUser(file *os.File, username string) error {
+	u, err := user.Lookup(username)
+	if err != nil {
+		return err
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return err
+	}
+	return file.Chown(uid, -1)
 }
 
 func checkAuthorization(authHeader string, scriptToRun script, c configuration) *ClientError {

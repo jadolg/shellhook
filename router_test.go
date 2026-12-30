@@ -1,8 +1,13 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/google/uuid"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -152,4 +157,18 @@ func parseUUIDOrPanic(s string) uuid.UUID {
 		panic(err)
 	}
 	return id
+}
+
+func TestReportErrorLogsDetailsOnceAndHidesThemFromTheCaller(t *testing.T) {
+	original := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(original) })
+	hook := logtest.NewGlobal()
+
+	w := httptest.NewRecorder()
+	reportError(fmt.Errorf("%w for deploy", &detailedError{message: "reading the login environment failed", details: log.Fields{"stderr": "sudo: a password is required"}}), w)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Equal(t, "reading the login environment failed for deploy\n", w.Body.String())
+	require.Len(t, hook.AllEntries(), 1)
+	assert.Equal(t, "sudo: a password is required", hook.LastEntry().Data["stderr"])
 }
