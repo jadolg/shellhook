@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
+	"io"
 	"os"
+	"strings"
 )
 
 type script struct {
@@ -14,8 +18,30 @@ type script struct {
 	Token       string        `yaml:"token,omitempty"`
 	Concurrent  bool          `yaml:"concurrent"`
 	Shell       string        `yaml:"shell"`
-	User        string        `yaml:"user"`
+	UserNode    yaml.Node     `yaml:"user"`
+	User        string        `yaml:"-"`
 	Environment []environment `yaml:"environment"`
+}
+
+func (s *script) resolveUser() error {
+	value := &s.UserNode
+	for value.Kind == yaml.AliasNode {
+		value = value.Alias
+	}
+	if value.Kind == 0 {
+		return nil
+	}
+	if value.Kind != yaml.ScalarNode {
+		return fmt.Errorf("line %d: user must be a string", s.UserNode.Line)
+	}
+	if value.ShortTag() == "!!null" || strings.TrimSpace(value.Value) == "" {
+		return fmt.Errorf("line %d: user has no value", s.UserNode.Line)
+	}
+	if strings.TrimSpace(value.Value) != value.Value {
+		return fmt.Errorf("line %d: user %q has leading or trailing spaces", s.UserNode.Line, value.Value)
+	}
+	s.User = value.Value
+	return nil
 }
 
 type environment struct {
@@ -38,16 +64,23 @@ func getConfig(configFile string) (configuration, error) {
 	if err != nil {
 		return configuration{}, err
 	}
-	c := configuration{}
-	err = yaml.Unmarshal(yamlFile, &c)
 
-	if err != nil {
+	c := configuration{}
+	decoder := yaml.NewDecoder(bytes.NewReader(yamlFile))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
 		return configuration{}, err
 	}
 
-	for _, s := range c.Scripts {
+	for i := range c.Scripts {
+		if err := c.Scripts[i].resolveUser(); err != nil {
+			return configuration{}, err
+		}
+	}
+
+	for i, s := range c.Scripts {
 		if !s.isValid() {
-			return configuration{}, fmt.Errorf("invalid script: %v", s)
+			return configuration{}, fmt.Errorf("invalid script #%d (id %s): exactly one of path or inline is required", i+1, s.ID)
 		}
 	}
 

@@ -26,3 +26,27 @@ jobs:
 
     - name: Test
       run: go test -v ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ alpine, debian, ubuntu ]
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Build image
+      run: |
+        CGO_ENABLED=0 go build -o shellhook .
+        docker build -f ${{ matrix.image }}.Dockerfile -t shellhook-it .
+
+    - name: Run integration tests
+      run: go test -tags integration -run Integration -v ./...
+      env:
+        SHELLHOOK_IMAGE: shellhook-it
